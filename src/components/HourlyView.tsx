@@ -97,6 +97,7 @@ export function HourlyView({
                   mono
                   min="1"
                   max="12"
+                  step="0.5"
                   value={hoursPerDay}
                   onChange={(e) => setHoursPerDay(Math.max(1, Math.min(12, Number(e.target.value) || 8)))}
                   className="mb-2 font-semibold"
@@ -224,37 +225,70 @@ export function HourlyView({
                 <th className="py-2.5 px-4 font-medium">Tipo de Recargo</th>
                 <th className="py-2.5 px-4 font-medium">Base Legal</th>
                 <th className="py-2.5 px-4 font-medium text-right">Tarifa / Hora</th>
-                <th className="py-2.5 px-4 font-medium text-center w-[120px]">Horas Mes</th>
+                <th className="py-2.5 px-4 font-medium text-center min-w-[175px]">Tiempo (H / Min)</th>
                 <th className="py-2.5 px-4 font-medium text-right">Subtotal Bruto</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--color-rule)]">
               {hourlyResult.overtimeRates.map((rate) => {
                 const qty = overtimeHoursMap[rate.id] || 0;
+                const rawWhole = Math.floor(qty);
+                const rawMinutes = Math.round((qty - rawWhole) * 60);
+                const wholeHours = rawMinutes >= 60 ? rawWhole + 1 : rawWhole;
+                const minutes = rawMinutes >= 60 ? 0 : rawMinutes;
                 const subtotal = round2(rate.hourlyRateUsd * qty);
+
                 return (
                   <tr key={rate.id} className={qty > 0 ? 'bg-[var(--color-surface)]' : ''}>
                     <td className="py-3 px-4 font-semibold text-[var(--color-ink)]">{rate.label}</td>
                     <td className="py-3 px-4 text-[var(--color-muted)]">{rate.legalBasis}</td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold text-[var(--color-ink)]">
+                    <td className="py-3 px-4 text-right font-mono font-semibold text-[var(--color-ink)] tabular-nums">
                       {formatUSD(rate.hourlyRateUsd)}
                     </td>
-                    <td className="py-2 px-4 text-center">
-                      <PrimeInput
-                        type="number"
-                        inputSize="sm"
-                        mono
-                        min="0"
-                        step="1"
-                        value={qty}
-                        onChange={(e) => {
-                          const val = Math.max(0, Number(e.target.value) || 0);
-                          setOvertimeHoursMap((prev) => ({ ...prev, [rate.id]: val }));
-                        }}
-                        className="text-center font-semibold w-[76px] mx-auto"
-                      />
+                    <td className="py-2 px-4">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <div className="flex items-center gap-1">
+                          <PrimeInput
+                            type="number"
+                            inputSize="sm"
+                            mono
+                            min="0"
+                            step="1"
+                            aria-label={`Horas de ${rate.label}`}
+                            value={wholeHours}
+                            onChange={(e) => {
+                              const nextH = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                              const nextTotal = nextH + minutes / 60;
+                              setOvertimeHoursMap((prev) => ({ ...prev, [rate.id]: nextTotal }));
+                            }}
+                            className="text-center font-semibold w-[56px]"
+                          />
+                          <span className="text-[11px] font-mono text-[var(--color-muted)]">h</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <PrimeInput
+                            type="number"
+                            inputSize="sm"
+                            mono
+                            min="0"
+                            max="59"
+                            step="5"
+                            aria-label={`Minutos de ${rate.label}`}
+                            value={minutes}
+                            onChange={(e) => {
+                              const rawM = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                              const extraH = Math.floor(rawM / 60);
+                              const remM = rawM % 60;
+                              const nextTotal = wholeHours + extraH + remM / 60;
+                              setOvertimeHoursMap((prev) => ({ ...prev, [rate.id]: nextTotal }));
+                            }}
+                            className="text-center font-semibold w-[56px]"
+                          />
+                          <span className="text-[11px] font-mono text-[var(--color-muted)]">m</span>
+                        </div>
+                      </div>
                     </td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold text-[var(--color-emerald)]">
+                    <td className="py-3 px-4 text-right font-mono font-semibold text-[var(--color-emerald)] tabular-nums">
                       {formatUSD(subtotal)}
                     </td>
                   </tr>
