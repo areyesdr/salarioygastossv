@@ -37,6 +37,11 @@ import {
 import { formatUSD as defaultFormatUSD } from '../lib/formatters.ts';
 import { round2 } from '../lib/svLaborLaw.ts';
 import {
+  formatHoursMinutes,
+  summarizeOvertimeEntries,
+  type SavedOvertimeEntry,
+} from '../lib/overtimeLog.ts';
+import {
   PrimeButton,
   PrimeCard,
   PrimeChart,
@@ -78,6 +83,13 @@ interface MonthlyLedgerViewProps {
   formatHours?: (val: number) => string;
   formatUSD?: (val: number) => string;
   fixedTemplateExpenses?: any[];
+  savedOvertimeEntries?: SavedOvertimeEntry[];
+  onAssignOvertimeToQuincena?: (
+    entryIds: string[],
+    year: number,
+    month: number,
+    quincena: 'q1' | 'q2'
+  ) => void;
 }
 
 export function MonthlyLedgerView({
@@ -92,6 +104,8 @@ export function MonthlyLedgerView({
   formatHours = (h: number) => `${h.toFixed(1)} h`,
   formatUSD = defaultFormatUSD,
   fixedTemplateExpenses,
+  savedOvertimeEntries = [],
+  onAssignOvertimeToQuincena,
 }: MonthlyLedgerViewProps) {
   const today = new Date();
   const currentYear = today.getFullYear() >= 2026 ? today.getFullYear() : 2026;
@@ -1394,6 +1408,47 @@ export function MonthlyLedgerView({
               );
             })}
           </div>
+
+          {onAssignOvertimeToQuincena && (() => {
+            const pendingEntries = savedOvertimeEntries.filter((e) => e.status === 'pending');
+            if (pendingEntries.length === 0) return null;
+            const summary = summarizeOvertimeEntries(pendingEntries);
+            const pendingIds = pendingEntries.map((e) => e.id);
+            return (
+              <div className="mt-3 pt-3 border-t border-[var(--color-rule)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2">
+                  <Clock size={15} className="text-[var(--color-emerald)] shrink-0" />
+                  <div className="text-xs">
+                    <strong className="text-[var(--color-ink)]">
+                      Horas extra acumuladas pendientes ({summary.pendingCount}):
+                    </strong>{' '}
+                    <span className="font-mono text-[var(--color-muted)]">
+                      {formatHoursMinutes(summary.pendingHours)}
+                    </span>{' '}
+                    <span className="font-mono font-bold text-[var(--color-emerald)] tabular-nums">
+                      +{formatUSD(summary.pendingNet)} neto est.
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <PrimeButton
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => onAssignOvertimeToQuincena(pendingIds, selectedYear, selectedMonth, 'q1')}
+                  >
+                    Liquidar en Pago 15
+                  </PrimeButton>
+                  <PrimeButton
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onAssignOvertimeToQuincena(pendingIds, selectedYear, selectedMonth, 'q2')}
+                  >
+                    Liquidar en Pago 30
+                  </PrimeButton>
+                </div>
+              </div>
+            );
+          })()}
         </PrimeCard>
       )}
 

@@ -67,6 +67,11 @@ import {
 } from './components/ExpensesView.tsx';
 import { type MonthLedger } from './lib/monthlyLedger.ts';
 import {
+  assignOvertimeEntriesToLedger,
+  unassignOvertimeEntryFromLedgers,
+  type SavedOvertimeEntry,
+} from './lib/overtimeLog.ts';
+import {
   fetchMonthLedgersFromSupabase,
   upsertMonthLedgerToSupabase,
   fetchSalaryHistoryFromSupabase,
@@ -369,6 +374,7 @@ function AppShell() {
     holiday_day: 0,
     holiday_night: 0,
   });
+  const [savedOvertimeEntries, setSavedOvertimeEntries] = useState<SavedOvertimeEntry[]>([]);
 
   // Personal expenses state
   const [expenses, setExpenses] = useState<ExpenseItem[]>(DEFAULT_EXPENSES);
@@ -630,6 +636,14 @@ function AppShell() {
           }))
         );
       }
+      if (Array.isArray(parsed.savedOvertimeEntries)) {
+        setSavedOvertimeEntries(
+          parsed.savedOvertimeEntries.map((entry: SavedOvertimeEntry) => ({
+            ...entry,
+            ownerId: entry.ownerId || 'usr-sv-01',
+          }))
+        );
+      }
     } catch {
       // Ignore malformed localStorage
     }
@@ -649,12 +663,13 @@ function AppShell() {
           hireDate,
           expenses,
           bonusGoals,
+          savedOvertimeEntries,
         })
       );
     } catch {
       // Ignore quota errors
     }
-  }, [monthlySalary, extraMonthlyBonus, period, seniority, daysPerMonth, hoursPerDay, hireDate, expenses, bonusGoals]);
+  }, [monthlySalary, extraMonthlyBonus, period, seniority, daysPerMonth, hoursPerDay, hireDate, expenses, bonusGoals, savedOvertimeEntries]);
 
   const effectiveOwnerUser = user;
 
@@ -748,6 +763,106 @@ function AppShell() {
       }, 0)
     );
   }, [hourlyResult.overtimeRates, overtimeHoursMap]);
+
+  const estimatedSimulatedOvertimeNetUsd = useMemo(() => {
+    if (totalSimulatedOvertimeUsd <= 0) return 0;
+    const withOvertime = calcPayroll(monthlySalary, 'monthly', extraMonthlyBonus + totalSimulatedOvertimeUsd);
+    const withoutOvertime = calcPayroll(monthlySalary, 'monthly', extraMonthlyBonus);
+    return Math.max(0, round2(withOvertime.netPay - withoutOvertime.netPay));
+  }, [monthlySalary, extraMonthlyBonus, totalSimulatedOvertimeUsd]);
+
+  const userOwnedOvertimeEntries = useMemo(() => {
+    if (!user) return savedOvertimeEntries.filter((e) => e.ownerId === 'usr-sv-01');
+    const direct = filterOwnedResources(savedOvertimeEntries, user);
+    if (direct.length > 0) return direct;
+    return savedOvertimeEntries.filter((e) => e.ownerId === 'usr-sv-01' || e.ownerId === user.id);
+  }, [savedOvertimeEntries, user]);
+
+  const handleSaveOvertimeEntry = (note: string, date: string) => {
+    if (totalSimulatedOvertimeUsd <= 0) return;
+    const hoursByType: Partial<Record<OvertimeTypeId, number>> = {};
+    let totalHours = 0;
+    for (const rate of hourlyResult.overtimeRates) {
+      const qty = overtimeHoursMap[rate.id] || 0;
+      if (qty > 0) {
+        hoursByType[rate.id] = qty;
+        totalHours = round2(totalHours + qty);
+      }
+    }
+    if (totalHours <= 0) return;
+
+    const ownerId = effectiveOwnerUser?.id || 'usr-sv-01';
+    const newEntry: SavedOvertimeEntry = {
+      id: `ot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ownerId,
+      date: date || new Date().toISOString().slice(0, 10),
+      note: note.trim() || 'Horas extra registradas',
+      hoursByType,
+      totalHours,
+      grossAmount: totalSimulatedOvertimeUsd,
+      estimatedNetAmount: estimatedSimulatedOvertimeNetUsd,
+      status: 'pending',
+    };
+
+    setSavedOvertimeEntries((prev) => [newEntry, ...prev]);
+    setOvertimeHoursMap({
+      ordinary: 0,
+      ordinary_night: 0,
+      extra_day: 0,
+      extra_night: 0,
+      rest_day: 0,
+      rest_night: 0,
+      holiday_day: 0,
+      holiday_night: 0,
+    });
+  };
+
+  const handleAssignOvertimeToQuincena = (
+    entryIds: string[],
+    year: number,
+    month: number,
+    quincena: 'q1' | 'q2'
+  ) => {
+    const ownerId = effectiveOwnerUser?.id || 'usr-sv-01';
+    const targetLedger = monthLedgers.find((m) => m.year === year && m.month === month);
+    const { updatedEntries, updatedLedger, addedItem } = assignOvertimeEntriesToLedger({
+      entries: savedOvertimeEntries,
+      entryIds,
+      targetLedger,
+      ownerId,
+      year,
+      month,
+      quincena,
+    });
+
+    if (!addedItem) return;
+    setSavedOvertimeEntries(updatedEntries);
+    handleSaveMonthLedger(updatedLedger);
+  };
+
+  const handleUnassignOvertimeEntry = (entryId: string) => {
+    const { updatedEntries, affectedLedger } = unassignOvertimeEntryFromLedgers({
+      entries: savedOvertimeEntries,
+      entryId,
+      monthLedgers,
+    });
+    setSavedOvertimeEntries(updatedEntries);
+    if (affectedLedger) {
+      handleSaveMonthLedger(affectedLedger);
+    }
+  };
+
+  const handleDeleteOvertimeEntry = (entryId: string) => {
+    const { updatedEntries, affectedLedger } = unassignOvertimeEntryFromLedgers({
+      entries: savedOvertimeEntries,
+      entryId,
+      monthLedgers,
+    });
+    setSavedOvertimeEntries(updatedEntries.filter((e) => e.id !== entryId));
+    if (affectedLedger) {
+      handleSaveMonthLedger(affectedLedger);
+    }
+  };
 
   const expenseSummary = useMemo(() => {
     let q1Total = 0;
@@ -2420,6 +2535,12 @@ function AppShell() {
                     overtimeHoursMap={overtimeHoursMap}
                     setOvertimeHoursMap={setOvertimeHoursMap}
                     totalSimulatedOvertimeUsd={totalSimulatedOvertimeUsd}
+                    estimatedOvertimeNetUsd={estimatedSimulatedOvertimeNetUsd}
+                    savedOvertimeEntries={userOwnedOvertimeEntries}
+                    onSaveOvertimeEntry={handleSaveOvertimeEntry}
+                    onAssignOvertimeToQuincena={handleAssignOvertimeToQuincena}
+                    onUnassignOvertimeEntry={handleUnassignOvertimeEntry}
+                    onDeleteOvertimeEntry={handleDeleteOvertimeEntry}
                     onSimulateOvertimeInPayroll={(amt) => {
                       setExtraMonthlyBonus(amt);
                       setBonusInput(String(amt));
@@ -2523,6 +2644,8 @@ function AppShell() {
                   monthLedgers={monthLedgers}
                   onSaveMonthLedger={handleSaveMonthLedger}
                   legalBonuses={legalBonuses}
+                  savedOvertimeEntries={userOwnedOvertimeEntries}
+                  onAssignOvertimeToQuincena={handleAssignOvertimeToQuincena}
                 />
               }
             />

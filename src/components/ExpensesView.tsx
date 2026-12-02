@@ -17,6 +17,7 @@ import {
 import { round2 } from '../lib/svLaborLaw.ts';
 import { MonthlyLedgerView, type LegalBonusesPayload } from './MonthlyLedgerView.tsx';
 import type { MonthLedger } from '../lib/monthlyLedger.ts';
+import type { SavedOvertimeEntry } from '../lib/overtimeLog.ts';
 import {
   PrimeButton,
   PrimeCard,
@@ -126,6 +127,13 @@ interface ExpensesViewProps {
   monthLedgers?: MonthLedger[];
   onSaveMonthLedger?: (updated: MonthLedger) => void;
   legalBonuses?: LegalBonusesPayload;
+  savedOvertimeEntries?: SavedOvertimeEntry[];
+  onAssignOvertimeToQuincena?: (
+    entryIds: string[],
+    year: number,
+    month: number,
+    quincena: 'q1' | 'q2'
+  ) => void;
 }
 
 export function ExpensesView({
@@ -169,6 +177,8 @@ export function ExpensesView({
   monthLedgers = [],
   onSaveMonthLedger = () => {},
   legalBonuses,
+  savedOvertimeEntries = [],
+  onAssignOvertimeToQuincena,
 }: ExpensesViewProps) {
   const [activeSubView, setActiveSubView] = useState<'ledger' | 'catalog'>('ledger');
 
@@ -285,6 +295,8 @@ export function ExpensesView({
           formatHours={formatHours}
           formatUSD={formatUSD}
           fixedTemplateExpenses={filteredExpenses}
+          savedOvertimeEntries={savedOvertimeEntries}
+          onAssignOvertimeToQuincena={onAssignOvertimeToQuincena}
         />
       ) : (
         <div className="space-y-5">
