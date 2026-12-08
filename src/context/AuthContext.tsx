@@ -172,6 +172,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [user]);
 
+  const formatAuthError = (message?: string): string => {
+    const raw = (message || '').trim();
+    if (/failed to fetch|networkerror|load failed/i.test(raw)) {
+      return 'No se pudo conectar con Supabase (Failed to fetch). Verifica tu conexión a internet, desactiva bloqueadores para supabase.co o revisa las variables VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en el despliegue.';
+    }
+    return raw || 'Error de conexión con Supabase';
+  };
+
   const loginWithCredentials = async (
     email: string,
     password: string
@@ -184,14 +192,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
-        return { success: false, error: error.message };
+        return { success: false, error: formatAuthError(error.message) };
       }
       if (data.user) {
         syncSupabaseUser(data.user);
       }
       return { success: true };
     } catch (err: any) {
-      return { success: false, error: err?.message || 'Error de conexión con Supabase' };
+      return { success: false, error: formatAuthError(err?.message) };
     }
   };
 
@@ -218,14 +226,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
       if (error) {
-        return { success: false, error: error.message };
+        return { success: false, error: formatAuthError(error.message) };
       }
       if (data.user) {
         syncSupabaseUser(data.user);
       }
       return { success: true };
     } catch (err: any) {
-      return { success: false, error: err?.message || 'Error al registrar en Supabase' };
+      return { success: false, error: formatAuthError(err?.message) };
     }
   };
 

@@ -96,6 +96,14 @@ html, body {
   color: var(--color-ink);
 }
 
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--color-card) inset;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 .font-mono,
 .tabular-nums {
   font-family: var(--font-mono);

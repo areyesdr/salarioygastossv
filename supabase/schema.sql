@@ -20,17 +20,17 @@ ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "profiles_select_own" ON public.profiles;
 CREATE POLICY "profiles_select_own"
   ON public.profiles FOR SELECT
-  USING (auth.uid() = id);
+  USING ((select auth.uid()) = id);
 
 DROP POLICY IF EXISTS "profiles_update_own" ON public.profiles;
 CREATE POLICY "profiles_update_own"
   ON public.profiles FOR UPDATE
-  USING (auth.uid() = id);
+  USING ((select auth.uid()) = id);
 
 DROP POLICY IF EXISTS "profiles_insert_own" ON public.profiles;
 CREATE POLICY "profiles_insert_own"
   ON public.profiles FOR INSERT
-  WITH CHECK (auth.uid() = id);
+  WITH CHECK ((select auth.uid()) = id);
 
 -- 2. Tabla de Historial de Salarios y Aumentos
 CREATE TABLE IF NOT EXISTS public.salary_history (
@@ -45,28 +45,31 @@ CREATE TABLE IF NOT EXISTS public.salary_history (
   created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_salary_history_user_id
+  ON public.salary_history (user_id);
+
 -- Habilitar RLS en salary_history
 ALTER TABLE public.salary_history ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "salary_history_select_own" ON public.salary_history;
 CREATE POLICY "salary_history_select_own"
   ON public.salary_history FOR SELECT
-  USING (auth.uid() = user_id);
+  USING ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "salary_history_insert_own" ON public.salary_history;
 CREATE POLICY "salary_history_insert_own"
   ON public.salary_history FOR INSERT
-  WITH CHECK (auth.uid() = user_id);
+  WITH CHECK ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "salary_history_update_own" ON public.salary_history;
 CREATE POLICY "salary_history_update_own"
   ON public.salary_history FOR UPDATE
-  USING (auth.uid() = user_id);
+  USING ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "salary_history_delete_own" ON public.salary_history;
 CREATE POLICY "salary_history_delete_own"
   ON public.salary_history FOR DELETE
-  USING (auth.uid() = user_id);
+  USING ((select auth.uid()) = user_id);
 
 -- 3. Tabla de Libretas Quincenales por Mes (Monthly Ledgers)
 CREATE TABLE IF NOT EXISTS public.month_ledgers (
@@ -90,26 +93,30 @@ ALTER TABLE public.month_ledgers ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "month_ledgers_select_own" ON public.month_ledgers;
 CREATE POLICY "month_ledgers_select_own"
   ON public.month_ledgers FOR SELECT
-  USING (auth.uid() = user_id);
+  USING ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "month_ledgers_insert_own" ON public.month_ledgers;
 CREATE POLICY "month_ledgers_insert_own"
   ON public.month_ledgers FOR INSERT
-  WITH CHECK (auth.uid() = user_id);
+  WITH CHECK ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "month_ledgers_update_own" ON public.month_ledgers;
 CREATE POLICY "month_ledgers_update_own"
   ON public.month_ledgers FOR UPDATE
-  USING (auth.uid() = user_id);
+  USING ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "month_ledgers_delete_own" ON public.month_ledgers;
 CREATE POLICY "month_ledgers_delete_own"
   ON public.month_ledgers FOR DELETE
-  USING (auth.uid() = user_id);
+  USING ((select auth.uid()) = user_id);
 
 -- 4. Trigger para crear automáticamente el perfil tras el registro en Supabase Auth
 CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
   INSERT INTO public.profiles (id, email, name, role)
   VALUES (
@@ -120,7 +127,18 @@ BEGIN
   );
   RETURN new;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
+
+-- Restringir ejecución directa de funciones SECURITY DEFINER vía API pública/autenticada
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+
+DO $$
+BEGIN
+  IF to_regprocedure('public.rls_auto_enable()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated';
+  END IF;
+END
+$$;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 
